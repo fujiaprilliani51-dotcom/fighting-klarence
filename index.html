@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Valentine Fight Mobile</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0;
+            background-color: #2c3e50;
+            overflow: hidden; /* Mencegah scroll saat main */
+            font-family: 'Press Start 2P', cursive;
+            touch-action: none; /* Mencegah zoom/scroll browser */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 60vh; /* Layar game ambil 60% tinggi HP */
+            background: linear-gradient(to bottom, #FFC0CB, #8e44ad);
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            border-bottom: 5px solid #fff;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* --- CONTROLLER UI --- */
+        #controls-area {
+            height: 40vh; /* Area tombol ambil 40% bawah */
+            width: 100%;
+            background: #222;
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 20px;
+            box-sizing: border-box;
+            align-items: center;
+        }
+
+        /* D-PAD (Kiri) */
+        .dpad {
+            display: flex;
+            gap: 15px;
+        }
+
+        .btn-arrow {
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            color: white;
+            font-size: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            user-select: none;
+        }
+        
+        .btn-arrow:active { background: rgba(255, 255, 255, 0.5); }
+
+        /* ACTION BUTTONS (Kanan) */
+        .actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            transform: rotate(0deg);
+        }
+
+        .btn-action {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            border: 2px solid rgba(255,255,255,0.3);
+            box-shadow: 0 4px 0 rgba(0,0,0,0.5);
+            user-select: none;
+        }
+
+        .btn-action:active { transform: translateY(4px); box-shadow: 0 0 0; }
+
+        /* Warna Tombol ala Stik PS */
+        #btn-tri { background: #2ecc71; grid-column: 1 / span 2; justify-self: center; } /* Segitiga (Atas) */
+        #btn-sq  { background: #e84393; } /* Kotak (Kiri) */
+        #btn-cir { background: #e74c3c; } /* Bulat (Kanan) */
+        #btn-x   { background: #3498db; grid-column: 1 / span 2; justify-self: center; } /* X (Bawah) */
+
+        /* Modal Menang */
+        #win-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            z-index: 10;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        #win-text p { font-family: sans-serif; font-size: 16px; line-height: 1.5; margin: 10px 0; }
+        .win-title { color: #e84393; font-size: 20px; margin-bottom: 20px; text-shadow: 2px 2px #000; }
+        
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- AREA TOMBOL SENTUH -->
+    <div id="controls-area">
+        <!-- KIRI: Gerak -->
+        <div class="dpad">
+            <div class="btn-arrow" id="btn-left">⬅️</div>
+            <div class="btn-arrow" id="btn-right">➡️</div>
+        </div>
+
+        <!-- KANAN: Aksi -->
+        <div class="actions">
+            <div class="btn-action" id="btn-tri">▲</div> <!-- Block -->
+            <div class="btn-action" id="btn-sq">■</div>  <!-- Shoot -->
+            <div class="btn-action" id="btn-cir">●</div> <!-- Melee -->
+            <div class="btn-action" id="btn-x">✖</div>   <!-- Jump -->
+        </div>
+    </div>
+
+    <!-- MODAL MENANG -->
+    <div id="win-modal">
+        <div class="win-title">YOU WIN! ❤️</div>
+        <div id="win-text">
+            <p>OMG u so lucky this time!</p>
+            <p>you won,sayang</p>
+            <p>you got my heart locked in,</p>
+            <p>and i don't ever want it back,</p>
+            <p>love u pookie</p>
+            <br>
+            <p style="color: yellow;">"Thanks for being my Valentine"</p>
+        </div>
+        <button onclick="location.reload()" style="margin-top:20px; padding:10px 20px; font-weight:bold;">MAIN LAGI</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Sesuaikan canvas dengan layar HP
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight * 0.6;
+
+        // --- GAME VARIABLES ---
+        let gameState = 'SELECT'; 
+        const GRAVITY = 0.8;
+        const GROUND_Y = canvas.height - 50;
+
+        // Input States
+        const keys = { left: false, right: false, up: false, attack: false, shoot: false, block: false };
+
+        // --- TOUCH CONTROLS SETUP ---
+        function addTouch(id, key) {
+            const btn = document.getElementById(id);
+            // Support Touch & Mouse click for testing on PC
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = true; });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = false; });
+            btn.addEventListener('mousedown', () => keys[key] = true);
+            btn.addEventListener('mouseup', () => keys[key] = false);
+        }
+
+        addTouch('btn-left', 'left');
+        addTouch('btn-right', 'right');
+        addTouch('btn-x', 'up');      // X = Jump
+        addTouch('btn-tri', 'block'); // Segitiga = Block
+        addTouch('btn-sq', 'shoot');  // Kotak = Shoot
+        addTouch('btn-cir', 'attack');// Bulat = Melee
+
+        // --- CLASSES ---
+        class Fighter {
+            constructor({ x, isPlayer, color }) {
+                this.x = x;
+                this.y = 100;
+                this.width = 40;
+                this.height = 80;
+                this.velocity = { x: 0, y: 0 };
+                this.isPlayer = isPlayer;
+                this.color = color;
+                this.hp = 100;
+                this.facingRight = isPlayer;
+                this.cooldown = 0;
+                this.isBlocking = false;
+            }
+
+            draw() {
+                // Gambar Karakter Sederhana (Biar ringan di HP)
+                // KOTAK BADAN
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // MATA
+                ctx.fillStyle = 'white';
+                let eyeX = this.facingRight ? this.x + 25 : this.x + 5;
+                ctx.fillRect(eyeX, this.y + 10, 10, 10);
+
+                // SHIELD (BLOCK)
+                if (this.isBlocking) {
+                    ctx.strokeStyle = '#2ecc71';
+                    ctx.lineWidth = 4;
+                    ctx.strokeRect(this.x - 5, this.y - 5, this.width + 10, this.height + 10);
+                }
+
+                // HP BAR
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x, this.y - 20, 40, 5);
+                ctx.fillStyle = '#2ecc71';
+                ctx.fillRect(this.x, this.y - 20, (this.hp / 100) * 40, 5);
+            }
+
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+
+                // Gravity logic
+                if (this.y + this.height + this.velocity.y >= GROUND_Y) {
+                    this.velocity.y = 0;
+                    this.y = GROUND_Y - this.height;
+                } else {
+                    this.velocity.y += GRAVITY;
+                }
+
+                // Batas layar
+                if(this.x < 0) this.x = 0;
+                if(this.x > canvas.width - this.width) this.x = canvas.width - this.width;
+
+                if (this.cooldown > 0) this.cooldown--;
+            }
+        }
+
+        class Bullet {
+            constructor(x, y, dir, owner) {
+                this.x = x; this.y = y; this.dir = dir; this.owner = owner;
+                this.active = true;
+            }
+            update() {
+                this.x += 8 * this.dir;
+                ctx.font = "20px Arial";
+                ctx.fillText("❤️", this.x, this.y);
+            }
+        }
+
+        // --- GAME INIT ---
+        let player = new Fighter({ x: 50, isPlayer: true, color: '#3498db' }); // Biru (Boy)
+        let enemy = new Fighter({ x: canvas.width - 100, isPlayer: false, color: '#e84393' }); // Pink (Girl)
+        let bullets = [];
+
+        function gameLoop() {
+            if (gameState === 'WIN') return;
+
+            window.requestAnimationFrame(gameLoop);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // --- PLAYER LOGIC ---
+            player.velocity.x = 0;
+            if (keys.left) { player.velocity.x = -4; player.facingRight = false; }
+            if (keys.right) { player.velocity.x = 4; player.facingRight = true; }
+            
+            // Jump
+            if (keys.up && player.y + player.height >= GROUND_Y) {
+                player.velocity.y = -15;
+            }
+            
+            // Block
+            player.isBlocking = keys.block;
+
+            // Shoot (Kotak)
+            if (keys.shoot && player.cooldown === 0) {
+                bullets.push(new Bullet(player.x, player.y + 20, player.facingRight ? 1 : -1, 'player'));
+                player.cooldown = 30;
+            }
+
+            // Melee (Bulat)
+            if (keys.attack && player.cooldown === 0) {
+                // Simple hit check distance
+                if (Math.abs(player.x - enemy.x) < 60 && Math.abs(player.y - enemy.y) < 50) {
+                    if (!enemy.isBlocking) {
+                        enemy.hp -= 10;
+                        enemy.velocity.y = -5; // Knockback
+                    }
+                }
+                player.cooldown = 20;
+            }
+
+            // --- AI ENEMY LOGIC (Simple) ---
+            let dist = player.x - enemy.x;
+            enemy.facingRight = dist > 0;
+            
+            // Move closer if far
+            if (Math.abs(dist) > 200) {
+                 if(Math.random() < 0.05) enemy.velocity.x = dist > 0 ? 3 : -3;
+            } else {
+                enemy.velocity.x = 0;
+            }
+
+            // Random Actions
+            if (Math.random() < 0.02) enemy.velocity.y = -15; // Jump
+            if (Math.random() < 0.02) { // Shoot
+                 bullets.push(new Bullet(enemy.x, enemy.y + 20, enemy.facingRight ? 1 : -1, 'enemy'));
+            }
+            if (Math.abs(dist) < 60 && Math.random() < 0.05 && !player.isBlocking) {
+                player.hp -= 5; // Melee
+            }
+
+            // --- BULLETS UPDATE ---
+            bullets.forEach((b, i) => {
+                b.update();
+                // Hit Logic
+                if (b.owner === 'player' && rectCollide(b, enemy)) {
+                    if(!enemy.isBlocking) enemy.hp -= 5;
+                    bullets.splice(i, 1);
+                } else if (b.owner === 'enemy' && rectCollide(b, player)) {
+                    if(!player.isBlocking) player.hp -= 5;
+                    bullets.splice(i, 1);
+                }
+                else if (b.x < 0 || b.x > canvas.width) bullets.splice(i, 1);
+            });
+
+            player.update();
+            enemy.update();
+
+            // --- WIN CONDITION ---
+            if (enemy.hp <= 0) {
+                gameState = 'WIN';
+                document.getElementById('win-modal').style.display = 'flex';
+            } else if (player.hp <= 0) {
+                alert("Yah kalah! Coba lagi ya.");
+                location.reload();
+            }
+        }
+
+        function rectCollide(b, c) {
+            return b.x > c.x && b.x < c.x + c.width && b.y > c.y && b.y < c.y + c.height;
+        }
+
+        // Start Game
+        gameLoop();
+
+    </script>
+</body>
+</html>
